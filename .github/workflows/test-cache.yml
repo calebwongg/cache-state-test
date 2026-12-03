@@ -1,0 +1,47 @@
+name: Test cache state
+
+on:
+    workflow_dispatch:
+        inputs:
+            term:
+                description: Term to compare against the last deployed state
+                default: '2027 Winter'
+
+env:
+    STATE_FILE: deployed-state.txt
+    STATE_KEY: deployed-terms-${{ github.run_id }}
+
+jobs:
+    check:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Restore last deployed state
+              uses: actions/cache/restore@v5
+              with:
+                  path: ${{ env.STATE_FILE }}
+                  key: ${{ env.STATE_KEY }}
+                  restore-keys: deployed-terms-
+
+            - name: Compare with last deployed state
+              id: compare
+              env:
+                  CURRENT_STATE: ${{ inputs.term }}
+              run: |
+                  previous_state=$(cat "$STATE_FILE" 2>/dev/null || true)
+                  echo "Last deployed: ${previous_state:-<none>}"
+                  echo "Current: $CURRENT_STATE"
+                  if [ "$previous_state" = "$CURRENT_STATE" ]; then
+                      echo "no change, skipping deploy"
+                      echo "changed=false" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "would deploy now"
+                      printf '%s\n' "$CURRENT_STATE" > "$STATE_FILE"
+                      echo "changed=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Save deployed state
+              if: steps.compare.outputs.changed == 'true'
+              uses: actions/cache/save@v5
+              with:
+                  path: ${{ env.STATE_FILE }}
+                  key: ${{ env.STATE_KEY }}
